@@ -24,7 +24,15 @@
 .appointment-notes summary:focus-visible { outline: 3px solid #bca877; outline-offset: 3px; }
 .appointment-notes p { padding: 14px; background: #f4f6ef; border-left: 3px solid #a78851; border-radius: 3px; margin: 7px 0 0; }
 .appointment-indicators { display: grid; gap: 12px; font-size: 11px; line-height: 1.7; }
-.appointment-status { font-weight: 600; }
+.appointment-status { display: grid; gap: 7px; font-weight: 600; }
+.appointment-status select { width: 100%; min-width: 0; min-height: 44px; font-size: 12px; font-weight: 400; }
+.appointment-management { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.appointment-management .button { min-height: 44px; }
+.appointment-feedback { flex: 1 1 220px; font-size: 11px; line-height: 1.8; color: #526348; margin: 0; }
+.appointment-preparation-control { display: flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer; font-weight: 500; }
+.appointment-preparation-control input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--green); flex-shrink: 0; }
+.appointment-prepared { background: #eaf1e7; border-color: #cddbc4; color: #345132; }
+.appointment-preparation-closed { background: #f0f1ef; border-color: #d9ddd7; color: #626b5f; }
 .appointment-badges { display: flex; flex-wrap: wrap; gap: 7px; }
 .appointment-badge { border: 1px solid #e1e5d8; border-radius: 5px; padding: 4px 8px; background: #f4f6ef; color: #526348; font-size: 10px; }
 .appointment-first { background: #eaf1e7; border-color: #cddbc4; color: #345132; }

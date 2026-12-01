@@ -33,11 +33,304 @@ test('daily schedule is chronological with correct counts, services, and guest i
     'Salt Cave Session', 'LightStim Red Light Session', 'LightStim Red Light Session',
     'Private Shopping Experience', 'Salt Cave Session', 'Private Shopping Experience',
   ]);
-  await expect(page.locator('.appointment-status')).toHaveText([
-    'Status: Checked in', 'Status: Confirmed', 'Status: Confirmed',
-    'Status: Confirmed', 'Status: Awaiting confirmation', 'Status: Confirmed',
+  expect(await page.locator('[data-appointment-status]').evaluateAll(selects => selects.map(select => select.value))).toEqual([
+    'Checked in', 'Confirmed', 'Confirmed', 'Confirmed', 'Awaiting confirmation', 'Confirmed',
   ]);
   await expect(page.locator('.appointment-disclaimer')).toContainText('not connected to the public website');
+});
+
+const appointmentsKey = 'saltglow-appointments-v1';
+const preparationCount = page => page.getByRole('article', { name: 'Appointments requiring preparation', exact: true }).locator('strong');
+const guestCard = (page, guest) => page.locator('.appointment-card').filter({ has: page.getByRole('heading', { name: guest, exact: true }) });
+
+test.describe('appointment progress belongs to the local calendar day', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' });
+
+  test('previous-day progress resets while same-local-day refreshes preserve new progress', async ({ page }) => {
+    // UTC is May 2; the browser's local day is still May 1.
+    await page.clock.setFixedTime(new Date('2030-05-02T02:30:00Z'));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Add customer', exact: true }).click();
+    await page.getByLabel('Full name').fill('Fictional Daily Test');
+    await page.getByLabel('Customer preference', { exact: true }).fill('Accessories');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    const originalCRM = await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'));
+    await page.evaluate(key => localStorage.setItem(key, JSON.stringify({
+      date: '2030-04-30', progress: {
+        'demo-shopping-jules': { status: 'Completed', prepared: true },
+        'demo-shopping-avery': { status: 'Cancelled', prepared: true },
+      },
+    })), appointmentsKey);
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(preparationCount(page)).toHaveText('2');
+    await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
+    await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Confirmed');
+    await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+    await page.getByLabel('Status for Jules Rowan', { exact: true }).selectOption('Checked in');
+    await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).check();
+    const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), appointmentsKey);
+    expect(stored.date).toBe('2030-05-01');
+    expect(stored.progress['demo-shopping-avery']).toEqual({ status: 'Confirmed', prepared: false });
+    await page.reload();
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Checked in');
+    await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).toBeChecked();
+    await expect(preparationCount(page)).toHaveText('1');
+    await page.clock.setFixedTime(new Date('2030-05-02T07:30:00Z'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(preparationCount(page)).toHaveText('2');
+    await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
+    await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'))).toBe(originalCRM);
+  });
+
+  test('undated and future-dated records are not applied to today', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2030-05-02T02:30:00Z'));
+    await page.goto('/');
+    const progress = { 'demo-shopping-jules': { status: 'Completed', prepared: true } };
+    for (const saved of [progress, { date: '2030-05-02', progress }]) {
+      await page.evaluate(({ key, saved }) => localStorage.setItem(key, JSON.stringify(saved)), { key: appointmentsKey, saved });
+      await openAppointments(page);
+      await expect(preparationCount(page)).toHaveText('2');
+      await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
+      await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+    }
+  });
+
+  test('an open screen rolls over at local midnight before saving new-day work', async ({ page }) => {
+    await page.clock.install({ time: new Date('2030-05-02T06:59:50Z') });
+    await openAppointments(page);
+    await page.getByLabel('Status for Avery Linden', { exact: true }).selectOption('Completed');
+    await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).check();
+    await expect(preparationCount(page)).toHaveText('0');
+    await page.clock.fastForward(11_000);
+    await expect(page.locator('.appointment-day')).toContainText('May 2, 2030');
+    await expect(preparationCount(page)).toHaveText('2');
+    await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Confirmed');
+    await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+    await page.getByLabel('Status for Robin Ashford', { exact: true }).selectOption('Cancelled');
+    const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), appointmentsKey);
+    expect(stored.date).toBe('2030-05-02');
+    expect(stored.progress['demo-shopping-avery']).toEqual({ status: 'Confirmed', prepared: false });
+    expect(stored.progress['demo-shopping-jules']).toEqual({ status: 'Confirmed', prepared: false });
+    await page.reload();
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(preparationCount(page)).toHaveText('2');
+    await expect(page.getByLabel('Status for Robin Ashford', { exact: true })).toHaveValue('Cancelled');
+  });
+});
+
+for (const [closedStatus, guest] of [['Cancelled', 'Avery Linden'], ['Completed', 'Jules Rowan']]) {
+  test(`${closedStatus} closes preparation and restores its previous state when reactivated`, async ({ page }) => {
+    await openAppointments(page);
+    const card = guestCard(page, guest);
+    const status = page.getByLabel(`Status for ${guest}`, { exact: true });
+    const checkbox = page.getByRole('checkbox', { name: `Preparation completed for ${guest}`, exact: true });
+    for (const activeStatus of ['Awaiting confirmation', 'Confirmed', 'Checked in']) {
+      await status.selectOption(closedStatus);
+      await expect(preparationCount(page)).toHaveText('1');
+      await expect(card.locator('.appointment-preparation-closed')).toHaveText('Preparation closed');
+      await expect(card.locator('.appointment-preparation')).toHaveCount(0);
+      await expect(checkbox).toHaveCount(0);
+      await page.getByLabel('Visit type', { exact: true }).selectOption('preparation');
+      await expect(card).toHaveCount(0);
+      await expect(page.locator('.appointment-card')).toHaveCount(1);
+      await page.getByRole('button', { name: 'Reset filters', exact: true }).click();
+      await status.selectOption(activeStatus);
+      await expect(checkbox).not.toBeChecked();
+      await expect(card.locator('.appointment-preparation')).toHaveText('Preparation needed');
+      await expect(preparationCount(page)).toHaveText('2');
+    }
+    await checkbox.check();
+    await expect(preparationCount(page)).toHaveText('1');
+    await status.selectOption(closedStatus);
+    await page.reload();
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(status).toHaveValue(closedStatus);
+    await expect(card.locator('.appointment-preparation-closed')).toHaveText('Preparation closed');
+    await expect(card.locator('.appointment-prepared, .appointment-preparation')).toHaveCount(0);
+    await expect(checkbox).toHaveCount(0);
+    await expect(preparationCount(page)).toHaveText('1');
+    for (const activeStatus of ['Awaiting confirmation', 'Confirmed', 'Checked in']) {
+      await status.selectOption(activeStatus);
+      await expect(checkbox).toBeChecked();
+      await expect(card.locator('.appointment-prepared')).toHaveText('Prepared');
+      await expect(preparationCount(page)).toHaveText('1');
+    }
+    await checkbox.uncheck();
+    await expect(preparationCount(page)).toHaveText('2');
+  });
+}
+
+test('all status choices save automatically and survive navigation and refresh', async ({ page }) => {
+  await openAppointments(page);
+  const status = page.getByLabel('Status for Robin Ashford', { exact: true });
+  await expect(status.locator('option')).toHaveText(['Awaiting confirmation', 'Confirmed', 'Checked in', 'Completed', 'Cancelled']);
+  for (const choice of ['Confirmed', 'Checked in', 'Completed', 'Cancelled', 'Awaiting confirmation']) {
+    await status.selectOption(choice);
+    await expect(status).toHaveValue(choice);
+    await page.reload();
+    await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+    await expect(status).toHaveValue(choice);
+  }
+  await status.selectOption('Completed');
+  await page.getByRole('button', { name: 'Customers', exact: true }).click();
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await expect(status).toHaveValue('Completed');
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(page.locator('.appointment-feedback')).toContainText('automatically');
+});
+
+test('only shopping guests have preparation controls and progress persists on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openAppointments(page);
+  await expect(page.getByRole('checkbox')).toHaveCount(2);
+  await expect(guestCard(page, 'Robin Ashford').getByRole('checkbox')).toHaveCount(0);
+  await expect(preparationCount(page)).toHaveText('2');
+  const jules = guestCard(page, 'Jules Rowan');
+  await jules.locator('summary').click();
+  await page.getByLabel('Status for Jules Rowan', { exact: true }).selectOption('Checked in');
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(jules.locator('.appointment-notes p')).toBeVisible();
+  const completed = page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true });
+  await completed.focus();
+  await page.keyboard.press('Space');
+  await expect(completed).toBeChecked();
+  await expect(completed).toBeFocused();
+  await expect(jules.locator('.appointment-prepared')).toHaveText('Prepared');
+  await expect(jules.locator('.appointment-preparation')).toHaveCount(0);
+  await expect(jules.locator('.appointment-notes p')).toBeVisible();
+  await expect(preparationCount(page)).toHaveText('1');
+  await page.reload();
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await expect(completed).toBeChecked();
+  await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Checked in');
+  await expect(preparationCount(page)).toHaveText('1');
+  await page.getByRole('checkbox', { name: 'Preparation completed for Avery Linden', exact: true }).check();
+  await expect(preparationCount(page)).toHaveText('0');
+  await expect(page.locator('.appointment-prepared')).toHaveCount(2);
+  await completed.uncheck();
+  await expect(jules.locator('.appointment-preparation')).toHaveText('Preparation needed');
+  await expect(preparationCount(page)).toHaveText('1');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('preparation filter shows only outstanding work and retains filters after updates', async ({ page }) => {
+  await openAppointments(page);
+  await page.getByLabel('Service', { exact: true }).selectOption('Private Shopping Experience');
+  await page.getByLabel('Visit type', { exact: true }).selectOption('preparation');
+  // Completing preparation removes the row from this filter immediately.
+  // Use the keyboard action instead of check(), which waits for that removed input.
+  await page.getByRole('checkbox', { name: 'Preparation completed for Avery Linden', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.appointment-information h3')).toHaveText(['Jules Rowan']);
+  await expect(preparationCount(page)).toHaveText('1');
+  await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.appointment-card')).toHaveCount(0);
+  await expect(page.locator('.appointment-empty')).toBeVisible();
+  await expect(page.getByLabel('Visit type', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Service', { exact: true })).toHaveValue('Private Shopping Experience');
+  await expect(page.getByLabel('Visit type', { exact: true })).toHaveValue('preparation');
+  await expect(preparationCount(page)).toHaveText('0');
+  await page.getByRole('button', { name: 'Reset filters', exact: true }).click();
+  await expect(page.locator('.appointment-card')).toHaveCount(6);
+  await expect(page.locator('.appointment-prepared')).toHaveCount(2);
+});
+
+test('demo reset requires confirmation and protects all existing workspace data', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
+  await page.getByLabel('Full name').fill('Fictional Reset Test');
+  await page.getByLabel('Customer preference', { exact: true }).fill('Accessories');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.evaluate(() => localStorage.setItem('unrelated-demo-key', 'preserve this value'));
+  const originalCRM = await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'));
+  const originalData = JSON.parse(originalCRM);
+  expect(originalData.contacts.length).toBeGreaterThan(0);
+  expect(originalData.campaigns.length).toBeGreaterThan(0);
+  expect(originalData.tasks.length).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Preparation completed for Avery Linden', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).check();
+  await page.getByLabel('Status for Avery Linden', { exact: true }).selectOption('Completed');
+  await page.getByLabel('Status for Robin Ashford', { exact: true }).selectOption('Cancelled');
+  expect(await page.evaluate(key => localStorage.getItem(key), appointmentsKey)).not.toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'))).toBe(originalCRM);
+  await page.getByLabel('Service', { exact: true }).selectOption('Private Shopping Experience');
+  page.once('dialog', async dialog => {
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.message()).toContain('Customer, campaign, and follow-up information will stay unchanged');
+    await dialog.dismiss();
+  });
+  await page.getByRole('button', { name: 'Reset demo appointments', exact: true }).click();
+  await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Completed');
+  await expect(preparationCount(page)).toHaveText('0');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Reset demo appointments', exact: true }).click();
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Confirmed');
+  await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+  await expect(page.getByLabel('Service', { exact: true })).toHaveValue('Private Shopping Experience');
+  expect(await page.evaluate(key => localStorage.getItem(key), appointmentsKey)).toBeNull();
+  await page.reload();
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(page.getByLabel('Status for Robin Ashford', { exact: true })).toHaveValue('Awaiting confirmation');
+  await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).check();
+  expect(await page.evaluate(key => localStorage.getItem(key), appointmentsKey)).not.toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'))).toBe(originalCRM);
+  expect(await page.evaluate(() => localStorage.getItem('unrelated-demo-key'))).toBe('preserve this value');
+});
+
+test('invalid stored appointment data falls back safely without changing customer storage', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await page.evaluate(key => localStorage.setItem(key, '{invalid JSON'), appointmentsKey);
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(page.locator('.appointment-feedback')).toContainText('could not be read');
+  await page.evaluate(key => {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    localStorage.setItem(key, JSON.stringify({ date, progress: {
+      'demo-shopping-jules': { status: 'Not a real status', prepared: 'true' },
+      'demo-salt-robin': { status: 'Completed', prepared: true },
+    } }));
+  }, appointmentsKey);
+  await page.reload();
+  await page.getByRole('button', { name: 'Appointments', exact: true }).click();
+  await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
+  await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
+  await expect(page.getByLabel('Status for Robin Ashford', { exact: true })).toHaveValue('Completed');
+  await expect(guestCard(page, 'Robin Ashford').getByRole('checkbox')).toHaveCount(0);
+  await expect(preparationCount(page)).toHaveText('2');
+  expect(await page.evaluate(() => localStorage.getItem('saltglow-studio-v1'))).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('unavailable browser storage reports failed saves and resets without crashing', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      Storage.prototype[method] = () => { throw new DOMException('Storage blocked', 'SecurityError'); };
+    }
+  });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await openAppointments(page);
+  await expect(page.locator('.appointment-feedback')).toContainText('could not be read');
+  await page.getByLabel('Status for Avery Linden', { exact: true }).selectOption('Checked in');
+  await page.getByRole('checkbox', { name: 'Preparation completed for Avery Linden', exact: true }).check();
+  await expect(preparationCount(page)).toHaveText('1');
+  await expect(page.locator('.appointment-feedback')).toContainText('storage is unavailable');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Reset demo appointments', exact: true }).click();
+  await expect(preparationCount(page)).toHaveText('2');
+  await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Confirmed');
+  await expect(page.locator('.appointment-feedback')).toContainText('storage is unavailable');
+  expect(errors).toEqual([]);
 });
 
 test('service filter combines with visit type and reset restores the full schedule', async ({ page }) => {
