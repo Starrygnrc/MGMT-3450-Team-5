@@ -23,6 +23,23 @@ The development server listens on port 5173 by default. For a production build, 
 - Add, complete, and delete follow-up tasks.
 - Browser persistence and responsive layouts for phones and desktops.
 - Original three Instagram drafts retained and loaded into the campaign planner.
+- Today's Appointments: a fictional staff schedule with guest indicators, preparation notes, summary counts, and service/visit-type filters.
+
+## Today's Appointments — Genaro's focused contribution
+
+Genaro's contribution adds the **Appointments** screen to the existing Customer Studio. It builds on the previous contributors' customer management, marketing, follow-up, and separate website work; those features remain in place. Open Customer Studio with `npm run dev`, visit `http://localhost:5173`, and choose **Appointments** in the navigation.
+
+The screen lists six fictional appointments from earliest to latest, using Salt Cave Session, LightStim Red Light Session, and Private Shopping Experience. Each appointment shows the time, guest name, service, preference/preparation summary, first-time or returning guest label, standing reservation and preparation-needed labels where applicable, and a demonstration status. Open **Complete notes** to read the full notes; it also works with the keyboard. Four summary cards count the full day's appointments, first-time guests, standing reservations, and appointments requiring preparation. Service and visit-type filters combine; **Reset filters** restores the full list. Counts continue to describe the whole day when filtered.
+
+**All appointments, names, statuses, and notes are fictional demonstration data.** No contact information is needed for these examples. The same sample schedule is presented for each local day, with the current date taken from the browser when the screen opens. Times are local display times, not availability slots. Visit types can overlap: a first-time guest can also require preparation. A standing reservation label describes the sample arrangement; it does not create future appointments. Filters reset when leaving the screen, and appointments/statuses are read-only, with no editing or storage of reservations.
+
+This dashboard is **not connected to the public website** in `salt-glow-website/`, Instagram requests, or the existing saved contact records. It is **not a real reservation system**: it does not book, send, confirm, cancel, synchronize, or check availability. Its data is independent of existing customer/campaign/follow-up browser storage.
+
+Real business use would require authenticated staff accounts and role-based access, a shared database with persistent guest/appointment identifiers and reliable backups, and privacy rules for consent, data minimization, retention/deletion, encryption, and access auditing. A secure website-to-server integration would need to validate appointment requests, distinguish requested from confirmed visits, handle time zones and recurring schedules, prevent booking conflicts, and provide an authorized staff confirmation workflow. These are future team integration decisions, not part of this demonstration. Do not put real customer, health, or payment information into the prototype.
+
+The implementation is isolated in `src/appointments-data.js` (examples), `src/appointments.js` (screen behavior), and `src/appointments.css` (styling). Only the existing `src/main.js` needs integration changes for navigation, the screen heading, mounting the component, and making the home logo return to Overview. Appointment CSS also allows the shared mobile navigation to wrap to accommodate the additional item.
+
+Focused tests in `tests/appointments.spec.js` cover chronological ordering, all summary counts, services and status display, guest/standing/preparation labels, combined filters and empty/reset results, keyboard access to complete notes, preservation of existing saved data and navigation, browser errors, and layouts from 320 to 1440 pixels wide. Run `npm test` and `npm run build` at the root. Separately run both commands inside `salt-glow-website/` to verify the public website; the root test command does not include that separate project.
 
 The workspace starts with **fictional sample contacts**. It saves data only in this browser's local storage. It does not synchronize between teammates, connect to Instagram, send messages, publish scheduled posts, accept bookings, or collect real leads. Do not use this prototype to store sensitive or real customer data. Production use requires authentication, authorized team access, a shared database, privacy controls, and approved social integrations. CSV export is provided for the current filtered list; consent is recorded, not automatically obtained.
 
