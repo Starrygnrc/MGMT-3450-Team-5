@@ -39,7 +39,8 @@ test('daily schedule is chronological with correct counts, services, and guest i
   await expect(page.locator('.appointment-disclaimer')).toContainText('not connected to the public website');
 });
 
-const appointmentsKey = 'saltglow-appointments-v1';
+const appointmentsKey = 'saltglow-appointments-v2';
+const legacyKey = 'saltglow-appointments-v1';
 const preparationCount = page => page.getByRole('article', { name: 'Appointments requiring preparation', exact: true }).locator('strong');
 const guestCard = (page, guest) => page.locator('.appointment-card').filter({ has: page.getByRole('heading', { name: guest, exact: true }) });
 
@@ -60,7 +61,7 @@ test.describe('appointment progress belongs to the local calendar day', () => {
         'demo-shopping-jules': { status: 'Completed', prepared: true },
         'demo-shopping-avery': { status: 'Cancelled', prepared: true },
       },
-    })), appointmentsKey);
+    })), legacyKey);
     await page.getByRole('button', { name: 'Appointments', exact: true }).click();
     await expect(preparationCount(page)).toHaveText('2');
     await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
@@ -69,8 +70,8 @@ test.describe('appointment progress belongs to the local calendar day', () => {
     await page.getByLabel('Status for Jules Rowan', { exact: true }).selectOption('Checked in');
     await page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true }).check();
     const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), appointmentsKey);
-    expect(stored.date).toBe('2030-05-01');
-    expect(stored.progress['demo-shopping-avery']).toEqual({ status: 'Confirmed', prepared: false });
+    expect(stored.version).toBe(2);
+    expect(stored.dates['2030-05-01'].find(a => a.guest === 'Avery Linden')).toMatchObject({ status: 'Confirmed', prepared: false });
     await page.reload();
     await page.getByRole('button', { name: 'Appointments', exact: true }).click();
     await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Checked in');
@@ -90,7 +91,7 @@ test.describe('appointment progress belongs to the local calendar day', () => {
     await page.goto('/');
     const progress = { 'demo-shopping-jules': { status: 'Completed', prepared: true } };
     for (const saved of [progress, { date: '2030-05-02', progress }]) {
-      await page.evaluate(({ key, saved }) => localStorage.setItem(key, JSON.stringify(saved)), { key: appointmentsKey, saved });
+      await page.evaluate(({ key, saved, currentKey }) => { localStorage.removeItem(currentKey); localStorage.setItem(key, JSON.stringify(saved)); }, { key: legacyKey, saved, currentKey: appointmentsKey });
       await openAppointments(page);
       await expect(preparationCount(page)).toHaveText('2');
       await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');
@@ -111,9 +112,10 @@ test.describe('appointment progress belongs to the local calendar day', () => {
     await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
     await page.getByLabel('Status for Robin Ashford', { exact: true }).selectOption('Cancelled');
     const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), appointmentsKey);
-    expect(stored.date).toBe('2030-05-02');
-    expect(stored.progress['demo-shopping-avery']).toEqual({ status: 'Confirmed', prepared: false });
-    expect(stored.progress['demo-shopping-jules']).toEqual({ status: 'Confirmed', prepared: false });
+    expect(stored.version).toBe(2);
+    expect(stored.dates['2030-05-02'].find(a => a.guest === 'Avery Linden')).toMatchObject({ status: 'Confirmed', prepared: false });
+    expect(stored.dates['2030-05-02'].find(a => a.guest === 'Jules Rowan')).toMatchObject({ status: 'Confirmed', prepared: false });
+    expect(stored.dates['2030-05-01'].find(a => a.guest === 'Jules Rowan').prepared).toBe(true);
     await page.reload();
     await page.getByRole('button', { name: 'Appointments', exact: true }).click();
     await expect(preparationCount(page)).toHaveText('2');
@@ -273,7 +275,7 @@ test('demo reset requires confirmation and protects all existing workspace data'
   await expect(page.getByLabel('Status for Avery Linden', { exact: true })).toHaveValue('Confirmed');
   await expect(page.getByRole('checkbox', { name: 'Preparation completed for Jules Rowan', exact: true })).not.toBeChecked();
   await expect(page.getByLabel('Service', { exact: true })).toHaveValue('Private Shopping Experience');
-  expect(await page.evaluate(key => localStorage.getItem(key), appointmentsKey)).toBeNull();
+  expect(await page.evaluate(key => Object.values(JSON.parse(localStorage.getItem(key)).dates).some(records => records.length === 6 && records.every(a => !a.prepared)), appointmentsKey)).toBe(true);
   await page.reload();
   await page.getByRole('button', { name: 'Appointments', exact: true }).click();
   await expect(preparationCount(page)).toHaveText('2');
@@ -292,14 +294,15 @@ test('invalid stored appointment data falls back safely without changing custome
   await page.getByRole('button', { name: 'Appointments', exact: true }).click();
   await expect(preparationCount(page)).toHaveText('2');
   await expect(page.locator('.appointment-feedback')).toContainText('could not be read');
-  await page.evaluate(key => {
+  await page.evaluate(({ key, currentKey }) => {
+    localStorage.removeItem(currentKey);
     const now = new Date();
     const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     localStorage.setItem(key, JSON.stringify({ date, progress: {
       'demo-shopping-jules': { status: 'Not a real status', prepared: 'true' },
       'demo-salt-robin': { status: 'Completed', prepared: true },
     } }));
-  }, appointmentsKey);
+  }, { key: legacyKey, currentKey: appointmentsKey });
   await page.reload();
   await page.getByRole('button', { name: 'Appointments', exact: true }).click();
   await expect(page.getByLabel('Status for Jules Rowan', { exact: true })).toHaveValue('Confirmed');

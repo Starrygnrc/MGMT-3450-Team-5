@@ -56,3 +56,29 @@
   .appointment-filters { align-items: stretch; }
   .appointment-filters .button { width: 100%; }
 }
+/* Date controls and the fictional appointment editor belong only to this feature. */
+.appointment-date-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-bottom:18px; }
+.appointment-date-controls .button { min-height:44px; }
+.appointment-date-controls label { display:grid; gap:7px; font-size:11px; }
+.appointment-date-controls input { min-height:44px; max-width:100%; }
+.appointment-row-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.appointment-row-actions .button { min-height:44px; }
+.appointment-editor { width:min(720px,calc(100% - 30px)); max-height:calc(100dvh - 30px); overflow:auto; }
+.appointment-editor .dialog-header { gap:12px; align-items:start; }
+.appointment-editor .dialog-header h2 { font-size:25px; }
+.appointment-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 18px; }
+.appointment-form-grid > div { min-width:0; }
+.appointment-form-wide { grid-column:1 / -1; }
+.appointment-editor .appointment-form-grid label { margin:8px 0; color:#526348; }
+.appointment-editor .appointment-form-grid input,.appointment-editor .appointment-form-grid select,.appointment-editor .appointment-form-grid textarea { display:block; width:100%; min-height:44px; margin:0; }
+.appointment-editor .appointment-field-error,.appointment-editor .appointment-validation { color:#8a3024; font-size:12px; line-height:1.6; margin:5px 0 0; }
+.appointment-editor [aria-invalid=true] { border:2px solid #a14130; }
+.appointment-editor .appointment-field-error:empty,.appointment-editor .appointment-validation:empty { display:none; }
+@media(max-width:700px) {
+  .appointment-date-controls { align-items:stretch; }
+  .appointment-date-controls label { flex-basis:100%; }
+  .appointment-date-controls .button { flex:1 1 auto; }
+  .appointment-form-grid { grid-template-columns:1fr; }
+  .appointment-editor input,.appointment-editor select,.appointment-editor textarea { font-size:16px!important; }
+  .appointment-editor .dialog-footer { flex-wrap:wrap; }
+}
