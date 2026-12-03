@@ -85,6 +85,7 @@ export function appointmentErrors(a) {
   if (typeof a.summary !== 'string' || a.summary.length > 150) errors.summary = 'Keep the preference summary to 150 characters or fewer.';
   if (typeof a.notes !== 'string' || a.notes.length > 2000) errors.notes = 'Keep complete notes to 2,000 characters or fewer.';
   if (typeof a.preparationNeeded !== 'boolean') errors.preparationNeeded = 'Choose whether preparation is required.';
+  if (a.customerId !== undefined && (typeof a.customerId !== 'string' || a.customerId.length > 200)) errors.customerId = 'Choose an existing customer or leave the appointment unlinked.';
   return errors;
 }
 export function normalizeAppointment(a, date) {
@@ -92,5 +93,6 @@ export function normalizeAppointment(a, date) {
       || typeof a.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(a.id) || typeof a.prepared !== 'boolean') return null;
   return { id: a.id, guest: a.guest.trim(), date, time: a.time, service: a.service, status: a.status,
     firstVisit: a.firstVisit, standing: a.standing, summary: a.summary.trim(), notes: a.notes.trim(),
-    preparationNeeded: a.preparationNeeded, prepared: a.preparationNeeded && a.prepared };
+    preparationNeeded: a.preparationNeeded, prepared: a.preparationNeeded && a.prepared,
+    ...(a.customerId ? { customerId: a.customerId } : {}) };
 }

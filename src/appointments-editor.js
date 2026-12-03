@@ -1,6 +1,6 @@
 import { appointmentErrors, appointmentServices, appointmentStatuses, escapeHTML as esc, standingFrequencies } from './appointments-model.js';
 
-export function openAppointmentEditor(container, { appointment, date, onSave }) {
+export function openAppointmentEditor(container, { appointment, date, customers = [], onSave }) {
   const trigger = document.activeElement;
   const a = appointment || { guest: '', date, time: '', service: '', status: 'Confirmed', firstVisit: false,
     standing: '', summary: '', notes: '', preparationNeeded: false };
@@ -16,6 +16,7 @@ export function openAppointmentEditor(container, { appointment, date, onSave }) 
     <p id="appointment-editor-notice">Only enter fictional demonstration information. Do not enter real customer, health, or payment information.</p>
     <p class="appointment-validation" role="alert" tabindex="-1"></p>
     <div class="appointment-form-grid">
+      <div class="appointment-form-wide">${field('customerId', 'Customer link (optional)', `<select ${attributes('customerId')}><option value="">No linked customer</option>${a.customerId && !customers.some(c => c.id === a.customerId) ? `<option value="${esc(a.customerId)}" selected>Previously linked customer (unavailable)</option>` : ''}${customers.map(c => `<option value="${esc(c.id)}"${c.id === a.customerId ? ' selected' : ''}>${esc(c.name)}${c.email ? ` · ${esc(c.email)}` : ''}</option>`).join('')}</select>`)}<p class="appointment-link-help">Choose an existing fictional customer to fill the guest name. Preferences and notes stay as entered for this visit. No customer record is changed.</p></div>
       <div>${field('guest', 'Guest name (required)', `<input ${attributes('guest')} value="${esc(a.guest)}" required maxlength="100" autocomplete="off" autofocus>`)}</div>
       <div>${field('date', 'Date (required)', `<input ${attributes('date')} type="date" value="${esc(a.date)}" min="0001-01-01" max="9999-12-31" required>`)}</div>
       <div>${field('time', 'Time (required)', `<input ${attributes('time')} type="time" value="${esc(a.time)}" required>`)}</div>
@@ -31,6 +32,13 @@ export function openAppointmentEditor(container, { appointment, date, onSave }) 
   </form>`;
   container.append(dialog);
   const form = dialog.querySelector('form');
+  function applyCustomer() {
+    const contact = customers.find(c => c.id === form.elements.customerId.value);
+    form.elements.guest.readOnly = Boolean(contact);
+    if (contact) form.elements.guest.value = contact.name;
+  }
+  form.elements.customerId.addEventListener('change', applyCustomer);
+  applyCustomer();
   dialog.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -55,8 +63,10 @@ export function openAppointmentEditor(container, { appointment, date, onSave }) 
       standing: data.get('standing'), summary: data.get('summary').trim(), notes: data.get('notes').trim(),
       preparationNeeded: data.get('preparationNeeded') === 'Yes',
       prepared: data.get('preparationNeeded') === 'Yes' && Boolean(appointment?.preparationNeeded && appointment?.prepared),
+      ...(data.get('customerId') ? { customerId: data.get('customerId') } : {}),
     };
     const errors = appointmentErrors(record);
+    if (record.customerId && !customers.some(c => c.id === record.customerId)) errors.customerId = 'This customer is unavailable. Choose an existing customer or No linked customer.';
     for (const control of form.elements) clearError(control);
     for (const [name, message] of Object.entries(errors)) {
       form.elements[name].setAttribute('aria-invalid', 'true');

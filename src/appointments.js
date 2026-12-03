@@ -2,6 +2,7 @@ import { appointmentIds, appointmentStatuses, appointmentServices, createAppoint
   outstandingPreparation, preparationClosed, shiftAppointmentDate, validAppointmentDate } from './appointments-model.js';
 import { ensureTodayAppointments, readAppointmentStore, saveAppointmentStore } from './appointments-storage.js';
 import { openAppointmentEditor } from './appointments-editor.js';
+import { openAppointmentFollowup } from './appointments-followup.js';
 import './appointments.css';
 
 const visitTypes = [['all', 'All visit types'], ['first', 'First-time guests'], ['returning', 'Returning guests'],
@@ -9,26 +10,33 @@ const visitTypes = [['all', 'All visit types'], ['first', 'First-time guests'], 
 const dateLabel = date => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 let dayRolloverTimer;
 
-function appointmentCard(a) {
+function appointmentCard(a, studio) {
+  const customer = a.customerId ? studio.customer?.(a.customerId) : null;
+  const guest = customer?.name || a.guest;
+  const tasks = studio.followups?.(a) || { open: 0, completed: 0 };
   const [hour, minute] = a.time.split(':').map(Number);
   const timeLabel = `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
   return `<li class="appointment-card" data-appointment="${esc(a.id)}">
     <div class="appointment-time"><time datetime="${a.date}T${a.time}">${timeLabel}</time><span>Appointment time</span></div>
-    <div class="appointment-information"><h3>${esc(a.guest)}</h3><p class="appointment-service">${esc(a.service)}</p>
+    <div class="appointment-information"><h3>${esc(guest)}</h3><p class="appointment-service">${esc(a.service)}</p>
+      <p class="appointment-customer">${customer ? `Linked customer: ${esc(customer.name)}` : a.customerId ? 'Linked customer unavailable. Edit to select another customer or unlink this visit.' : 'No linked customer'}</p>
       <p class="appointment-preview">${esc(a.summary || 'No preferences recorded.')}</p>
-      <details class="appointment-notes"><summary>Complete notes<span class="sr-only"> for ${esc(a.guest)}</span></summary><p>${esc(a.notes || 'No additional notes recorded.')}</p></details>
-      <div class="appointment-row-actions"><button type="button" class="button secondary" id="edit-${esc(a.id)}" data-edit="${esc(a.id)}" aria-label="Edit ${esc(a.guest)}">Edit</button><button type="button" class="button secondary" id="remove-${esc(a.id)}" data-remove="${esc(a.id)}" aria-label="Remove ${esc(a.guest)}">Remove</button></div>
+      <details class="appointment-notes"><summary>Complete notes<span class="sr-only"> for ${esc(guest)}</span></summary><p>${esc(a.notes || 'No additional notes recorded.')}</p></details>
+      <div class="appointment-row-actions"><button type="button" class="button secondary" id="edit-${esc(a.id)}" data-edit="${esc(a.id)}" aria-label="Edit ${esc(guest)}">Edit</button><button type="button" class="button secondary" id="remove-${esc(a.id)}" data-remove="${esc(a.id)}" aria-label="Remove ${esc(guest)}">Remove</button>
+        <button type="button" class="button secondary" id="followup-${esc(a.id)}" data-followup="${esc(a.id)}" aria-label="Create follow-up for ${esc(guest)}" aria-describedby="followup-help-${esc(a.id)}" ${customer && studio.createFollowup && !tasks.open ? '' : 'disabled'}>Create follow-up</button>
+        ${tasks.open || tasks.completed ? `<button type="button" class="text-button" data-view-followups="${esc(a.id)}">View follow-ups</button>` : ''}</div>
+      <p class="appointment-link-help" id="followup-help-${esc(a.id)}">${!customer ? 'Link an existing customer in Edit to create a follow-up.' : tasks.open ? 'An open follow-up already exists for this customer and visit.' : tasks.completed ? 'Previous follow-up completed. You can create another if needed.' : 'Create a customer-linked task in the existing Follow-ups screen.'}</p>
     </div>
     <div class="appointment-indicators"><label class="appointment-status">Status
-      <select id="status-${esc(a.id)}" data-appointment-status="${esc(a.id)}" aria-label="Status for ${esc(a.guest)}">${appointmentStatuses.map(status => `<option${status === a.status ? ' selected' : ''}>${esc(status)}</option>`).join('')}</select></label>
+      <select id="status-${esc(a.id)}" data-appointment-status="${esc(a.id)}" aria-label="Status for ${esc(guest)}">${appointmentStatuses.map(status => `<option${status === a.status ? ' selected' : ''}>${esc(status)}</option>`).join('')}</select></label>
       <div class="appointment-badges"><span class="appointment-badge ${a.firstVisit ? 'appointment-first' : ''}">${a.firstVisit ? 'First-time guest' : 'Returning guest'}</span>
         ${a.standing ? `<span class="appointment-badge appointment-standing">Standing reservation · ${esc(a.standing)}</span>` : ''}
         ${a.preparationNeeded ? `<span class="appointment-badge ${preparationClosed(a) ? 'appointment-preparation-closed' : a.prepared ? 'appointment-prepared' : 'appointment-preparation'}">${preparationClosed(a) ? 'Preparation closed' : a.prepared ? 'Prepared' : 'Preparation needed'}</span>` : ''}</div>
-      ${a.preparationNeeded && !preparationClosed(a) ? `<label class="appointment-preparation-control"><input id="prepared-${esc(a.id)}" type="checkbox" data-appointment-prepared="${esc(a.id)}" aria-label="Preparation completed for ${esc(a.guest)}" ${a.prepared ? 'checked' : ''}>Preparation completed</label>` : ''}
+      ${a.preparationNeeded && !preparationClosed(a) ? `<label class="appointment-preparation-control"><input id="prepared-${esc(a.id)}" type="checkbox" data-appointment-prepared="${esc(a.id)}" aria-label="Preparation completed for ${esc(guest)}" ${a.prepared ? 'checked' : ''}>Preparation completed</label>` : ''}
     </div></li>`;
 }
 
-export function mountAppointments(container) {
+export function mountAppointments(container, studio = {}) {
   clearTimeout(dayRolloverTimer);
   let today = localAppointmentDate();
   let selectedDate = today;
@@ -61,7 +69,8 @@ export function mountAppointments(container) {
   const list = container.querySelector('.appointment-list');
   const feedback = container.querySelector('.appointment-feedback');
   feedback.textContent = initialMessage;
-  const appointments = () => [...(store.dates[selectedDate] || [])].sort((a, b) => a.time.localeCompare(b.time) || a.guest.localeCompare(b.guest));
+  const guestName = a => studio.customer?.(a.customerId)?.name || a.guest;
+  const appointments = () => [...(store.dates[selectedDate] || [])].sort((a, b) => a.time.localeCompare(b.time) || guestName(a).localeCompare(guestName(b)));
   const matchesVisit = { all: () => true, first: a => a.firstVisit, returning: a => !a.firstVisit, standing: a => Boolean(a.standing), preparation: outstandingPreparation };
   function persist(message, automatic = false) {
     // Reading invalid data must not silently replace it at midnight.
@@ -94,7 +103,7 @@ export function mountAppointments(container) {
     container.querySelector('.appointment-stats').innerHTML = metrics.map(([label, count]) => `<article class="stat" aria-label="${label}"><div>${label}</div><strong>${count}</strong><small>Across the complete selected schedule</small></article>`).join('');
     const visible = all.filter(a => (serviceFilter.value === 'all' || a.service === serviceFilter.value) && matchesVisit[visitFilter.value](a));
     container.querySelector('.appointment-result-count').textContent = `Showing ${visible.length} of ${all.length} appointments`;
-    list.innerHTML = visible.map(appointmentCard).join('');
+    list.innerHTML = visible.map(a => appointmentCard(a, studio)).join('');
     for (const card of list.querySelectorAll('[data-appointment]')) if (openNotes.has(card.dataset.appointment)) card.querySelector('details').open = true;
     container.querySelector('.appointment-empty')?.remove();
     if (!visible.length) {
@@ -113,7 +122,7 @@ export function mountAppointments(container) {
   container.querySelector('#appointment-today').addEventListener('click', () => selectDate(localAppointmentDate()));
   dateInput.addEventListener('change', () => selectDate(dateInput.value));
   function editAppointment(appointment) {
-    openAppointmentEditor(container, { appointment, date: selectedDate, onSave(record) {
+    openAppointmentEditor(container, { appointment, date: selectedDate, customers: studio.listCustomers?.() || [], onSave(record) {
       refreshLocalDay();
       if (appointment) store.dates[appointment.date] = (store.dates[appointment.date] || []).filter(a => a.id !== appointment.id);
       const occupied = appointmentIds(store);
@@ -126,12 +135,24 @@ export function mountAppointments(container) {
   }
   container.querySelector('#appointment-add').addEventListener('click', () => editAppointment());
   list.addEventListener('click', event => {
-    const button = event.target.closest('[data-edit], [data-remove]');
+    const button = event.target.closest('[data-edit], [data-remove], [data-followup], [data-view-followups]');
     if (!button) return;
-    const a = appointments().find(a => a.id === (button.dataset.edit || button.dataset.remove));
+    const a = appointments().find(a => a.id === (button.dataset.edit || button.dataset.remove || button.dataset.followup || button.dataset.viewFollowups));
     if (!a) return;
     if (button.hasAttribute('data-edit')) editAppointment(a);
-    else if (window.confirm(`Remove the fictional appointment for ${a.guest} on ${dateLabel(selectedDate)}? Only this appointment will be removed.`)) {
+    else if (button.hasAttribute('data-view-followups')) studio.showFollowups?.();
+    else if (button.hasAttribute('data-followup')) {
+      const customer = studio.customer?.(a.customerId);
+      if (!customer || !studio.createFollowup) { feedback.textContent = 'Link an existing customer in Edit before creating a follow-up.'; return; }
+      openAppointmentFollowup(container, { appointment: a, customer,
+        onCreate(title, detail) {
+          const result = studio.createFollowup(a, title, detail);
+          if (result.ok) { updateResults(); feedback.textContent = 'Follow-up saved in the existing Follow-ups screen.'; }
+          return result;
+        }, afterSaveFocus: () => container.querySelector(`[data-view-followups="${a.id}"]`),
+      });
+    }
+    else if (window.confirm(`Remove the fictional appointment for ${guestName(a)} on ${dateLabel(selectedDate)}? Only this appointment will be removed.`)) {
       store.dates[selectedDate] = (store.dates[selectedDate] || []).filter(record => record.id !== a.id);
       updateResults(); persist('Fictional appointment removed.');
     }
@@ -144,7 +165,7 @@ export function mountAppointments(container) {
     if (control.matches('[data-appointment-status]') && appointmentStatuses.includes(control.value)) a.status = control.value;
     else if (control.matches('[data-appointment-prepared]') && a.preparationNeeded && !preparationClosed(a)) a.prepared = control.checked;
     else return;
-    updateResults(); persist(`${a.guest}: appointment progress updated.`);
+    updateResults(); persist(`${guestName(a)}: appointment progress updated.`);
   });
   container.querySelector('#appointment-reset-demo').addEventListener('click', () => {
     if (!window.confirm(`Reset demo appointments for ${dateLabel(selectedDate)}? ${selectedDate === localAppointmentDate() ? 'Restore the six original fictional appointments and default progress.' : 'Clear only this date’s fictional appointments.'} Customer, campaign, and follow-up information will stay unchanged.`)) return;

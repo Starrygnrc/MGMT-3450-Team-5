@@ -82,3 +82,11 @@
   .appointment-editor input,.appointment-editor select,.appointment-editor textarea { font-size:16px!important; }
   .appointment-editor .dialog-footer { flex-wrap:wrap; }
 }
+/* Customer/task integration adds context without restyling existing tasks. */
+.appointment-customer { font-size:11px; line-height:1.8; color:#526348; overflow-wrap:anywhere; margin:0 0 8px; }
+.appointment-link-help { font-size:11px; line-height:1.8; color:#68725f; margin:8px 0; overflow-wrap:anywhere; }
+.appointment-row-actions button:disabled { opacity:.6; }
+.appointment-task-context { overflow-wrap:anywhere; }
+.appointment-task-context > span { display:block; margin-top:5px; }
+.task:has(.appointment-task-context) > div { min-width:0; overflow-wrap:anywhere; }
+.appointment-followup-editor input,.appointment-followup-editor textarea { display:block; width:100%; }
